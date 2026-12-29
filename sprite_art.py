@@ -608,6 +608,8 @@ def eye_shape(cv, ch, hp, cx, cy, kind, turn):
         rx, ry = (3.0, 3.0) if kind == "wide" else (2.4, 2.5)
         if kind == "half":
             ry = 2.0
+        if ch.get("eye_style") == "almond" and kind != "wide":
+            rx, ry = 2.8, ry * 0.73
         cv.poly([hp(cx + x, cy + y) for x, y in ell_pts(0, 0, rx, ry)], "#ffffff", ol=False)
         ex = px * (1.7 if kind == "look" else 1.0)
         ey = 0.9 if kind == "down" else 0
@@ -647,6 +649,8 @@ def draw_head(cv, ch, J, p):
     m = p["mouth"]
     mx, my = tx * 0.9, 9.6
     M = ch["mouth"]
+    if ch.get("beard_style") == "goatee":
+        draw_goatee(cv, ch, hp, hpts, mx)
     if m == "smile":
         cv.line([hp(mx - 4.2, my - 0.8), hp(mx - 2.0, my + 0.9), hp(mx + 2.0, my + 0.9), hp(mx + 4.4, my - 1.2)], 1.5, M)
     elif m == "grin":
@@ -719,8 +723,52 @@ def draw_head(cv, ch, J, p):
         draw_cap(cv, ch, hp, tx)
 
 
+def draw_goatee(cv, ch, hp, head, mx):
+    beard = mix(ch["skin"], ch["hair"], 0.78)
+    fade = mix(ch["skin"], ch["hair"], 0.44)
+    chin = [(-5.9, 11.5), (-3.1, 11.9), (0, 12.3), (3.0, 11.9),
+            (5.8, 11.3), (5.1, 14.0), (2.5, 15.2), (-2.5, 15.2), (-5.1, 14.0)]
+    cv.clipped(head, lambda c: c.poly([hp(mx * 0.45 + x, y) for x, y in chin], fade, ol=False))
+    tip = [(-5.5, 12.5), (-3.0, 13.0), (0, 13.2), (3, 12.9), (5.3, 12.3),
+           (5.0, 14.3), (2.2, 15.1), (-2.2, 15.1), (-5.0, 14.3)]
+    cv.clipped(head, lambda c: c.poly([hp(mx * 0.45 + x, y) for x, y in tip], beard, ol=False))
+    moustache = [(-6.1, 8.9), (-4.0, 7.3), (-1.2, 7.0), (0, 7.6),
+                 (1.3, 7.0), (4.0, 7.3), (6.1, 8.9), (3.0, 8.4), (-3.0, 8.4)]
+    cv.poly([hp(mx + x, y) for x, y in moustache], beard, ol=False)
+
+
+def draw_short_curls(cv, ch, hp, t):
+    if ch["hat"] != "none" or ch["hood"]:
+        crown = [(-13, -5), (-13.8, -12), (-10.7, -17.3), (-4, -19.1),
+                 (4.8, -18.6), (10.8, -15.8), (13.7, -10), (13, -5)]
+    else:
+        crown = [(-12.8, -5), (-14.1, -11.3), (-14.0, -16), (-12.9, -19.7),
+                 (-11.2, -21.8), (-9.4, -22.2), (-7.8, -24.1), (-5.6, -24.6),
+                 (-3.8, -24.3), (-1.7, -25.7), (0.6, -25.7), (2.2, -25),
+                 (4.2, -25.3), (6.4, -24.6), (7.8, -23.4), (9.9, -23.1),
+                 (11.9, -20.8), (13.0, -18.4), (14.0, -14.3), (13.7, -9.3), (12.8, -5)]
+    hairline = [(11.3, -9.6), (10.2, -12.3), (7.1, -14.3), (3.6, -15.5),
+                (0.0, -15.8), (-3.9, -15.3), (-7.2, -14.1), (-10.5, -12.1), (-11.5, -9.1)]
+    outline = [hp(x + t, y) for x, y in crown + hairline]
+    cv.poly(outline, ch["hair"])
+    fade = mix(ch["hair"], ch["skin"], 0.27)
+    for side in (-1, 1):
+        sideburn = [(10, -14.0), (16, -14.0), (16, -3), (10, -3), (11.9, -8.7)]
+        cv.clipped(outline, lambda c: c.poly([hp(x * side + t, y) for x, y in sideburn],
+                                            fade, ol=False))
+    curl_color = mix(ch["hair"], ch["hair_light"], 0.62)
+    for x, y in ((-8.8, -18.7), (-6.0, -21.6), (-4.4, -17.9), (-0.8, -22.2),
+                 (0.5, -18.6), (4.1, -21.0), (5.2, -17.5), (8.7, -19.0)):
+        curl = [hp(x + dx + t, y + dy) for dx, dy in
+                [(-1.5, 0.7), (-1.3, -0.5), (-0.3, -1.1), (0.9, -0.8), (1.2, 0.2)]]
+        cv.clipped(outline, lambda c: c.line(curl, 0.95, curl_color))
+
+
 def draw_hair_front(cv, ch, hp, tx):
     if ch["hair_style"] == "bald":
+        return
+    if ch["hair_style"] == "short_curls":
+        draw_short_curls(cv, ch, hp, tx * 0.5)
         return
     H_, HS, HL = ch["hair"], ch["hair_shade"], ch["hair_light"]
     t = tx * 0.5
@@ -1046,6 +1094,8 @@ def render_figure(ch, p, scale):
         prop_phone(cv, ch, J["handR"], props["phone"])
     if "mug" in props:
         prop_mug(cv, ch, J["handR"], props["mug"])
+    if "tea" in props:
+        prop_mug(cv, ch, J["handL"], props["tea"])
     cv.sy = 0.0
     if "ball" in props:
         bx, by = props["ball"]

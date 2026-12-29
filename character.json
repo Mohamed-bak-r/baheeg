@@ -1,17 +1,24 @@
 {
   "_comment": "Your buddy: name, look, outfits, home city. After changing colours or traits run build_sprites.py then split_sheets.py (needs Pillow). city and rain_outfit only need a restart. hair_style: messy|long|bald. glasses: octagon|round|none. See MAKE_YOUR_OWN.md. Outfits can be built from pieces: {\"top\":..,\"bottom\":..,\"shoes\":..} (see 'pieces'); run build_sprites.py to render new ones.",
-  "name": "Omar",
-  "default_outfit": "Blue Shirt",
-  "rain_outfit": "Ferrari Jacket",
-  "city": {"name": "Alexandria", "lat": 31.2001, "lon": 29.9187},
+  "name": "BAKOURA",
+  "default_outfit": "Navy Hoodie + Grey Sweatpants",
+  "rain_outfit": "Navy Hoodie + Grey Sweatpants",
+  "city": {
+    "name": "Alexandria",
+    "lat": 31.2001,
+    "lon": 29.9187
+  },
   "base": {
-    "skin": "#d9a67a",
-    "hair": "#35200f",
-    "hair_style": "messy",
-    "stubble": true,
-    "glasses": "octagon",
+    "skin": "#c58d60",
+    "hair": "#211c1c",
+    "hair_style": "short_curls",
+    "stubble": false,
+    "beard_style": "goatee",
+    "glasses": "none",
     "glasses_color": "#5a4b40",
     "eyes": "#2a1a12",
+    "eye_style": "almond",
+    "brow": "#3d2b25",
     "outline": "#1d1420",
     "baggy": false,
     "sleeves": "short",
@@ -23,6 +30,16 @@
     "shoe_accent": "#26262c"
   },
   "outfits": {
+    "Light Grey Hoodie": {
+      "shirt": "#c7c2b6",
+      "shirt_detail": "hoodie",
+      "accent": "#3b3938",
+      "sleeves": "long",
+      "pants": "#252f49",
+      "shoe_upper": "#a8997e",
+      "shoe_sole": "#d1c4ab",
+      "shoe_accent": "#39312b"
+    },
     "Blue Shirt": {
       "shirt": "#92b4e6",
       "shirt_detail": "button_shirt",
@@ -44,8 +61,6 @@
       "accent": "#f2f2f2",
       "sleeves": "long",
       "hood": true,
-      "glasses": "round",
-      "glasses_color": "#c9bddb",
       "pants": "#2c2f3d"
     },
     "Green Tee": {
@@ -116,6 +131,14 @@
       "top": "Black Hoodie",
       "bottom": "Blue Jeans",
       "shoes": "White Shoes"
+    },
+    "Navy Hoodie + Grey Sweatpants": {
+      "bottom": "Grey Sweatpants",
+      "shoes": "White Shoes",
+      "shirt": "#202f50",
+      "shirt_detail": "hoodie",
+      "accent": "#bfc8d7",
+      "sleeves": "long"
     }
   },
   "pieces": {

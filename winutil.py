@@ -226,8 +226,8 @@ def watchdog_installed():
 
 
 def ensure_autostart():
-    """Idempotent: (re)install login start + 5-minute watchdog unless you switched it off in the menu."""
-    if not IS_WIN or os.path.exists(OFF_FLAG):
+    """Maintain the watchdog when Windows startup has already been enabled."""
+    if not get_autostart() or os.path.exists(OFF_FLAG):
         return
     set_autostart(True, quiet=True)
 

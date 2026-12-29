@@ -84,7 +84,6 @@ DEFAULTS = {
     "wp_last": 0,
     "wp_original": "",
     "last_coffee": "",
-    "autostart_init": False,
     "city": "", "lat": None, "lon": None, "rain_auto": True,
 }
 
@@ -202,7 +201,8 @@ for _h in (21, 22):
     WALLPAPER_BY_HOUR[_h] = 5
 
 RAIN_CODES = set(range(51, 58)) | set(range(61, 68)) | set(range(80, 83)) | set(range(95, 100))
-UMB_MAP = {"idle": "umb_idle", "look": "umb_idle", "talk": "umb_idle", "sit": "umb_idle", "walk": "umb_walk",
+UMB_MAP = {"idle": "umb_idle", "look": "umb_idle", "talk": "umb_idle", "walk": "umb_walk",
+           "sit": "umb_sit", "sit_down": "umb_sit_down", "sit_up": "umb_sit_up", "sit_tea": "umb_sit_tea",
            "love": "umb_idle", "yawn": "umb_idle"}
 _CHARACTER = sprites._read(CHAR_FILE)          # your buddy: name, look, home city (character.json)
 RAIN_OUTFIT = _CHARACTER.get("rain_outfit", "Ferrari Jacket")
@@ -258,7 +258,7 @@ class Buddy:
         if self.cfg["outfit"] not in self.outfits:
             self.cfg["outfit"] = sprites.default_outfit(CHAR_FILE)
         phrases.NAME = self.char_name
-        self.menu_title = self.char_name + "Buddy"
+        self.menu_title = self.char_name
         self.phrases = load_phrases()
         self.player = sounds.Player(self.cfg["sound"])
 
@@ -361,7 +361,6 @@ class Buddy:
         self.air = True
         self.set_anim("fall")
         self.start(self.greet_task(), "greet")
-        self.default_autostart()
         self.start_control_server()
         phase("control server up, starting loop")
         self.root.after(TICK_MS, self.tick)
@@ -720,15 +719,30 @@ class Buddy:
         yield random.uniform(2.0, 5.0)
 
     def b_walk(self):
-        lo, hi = self.bounds()
-        tx = random.uniform(lo, hi)
-        if abs(tx - self.px) < self.S * 0.8:
-            tx = lo if self.px > (lo + hi) / 2 else hi
-        yield from self.walk_to(tx)
-        if self.surface is not None and random.random() < 0.3:
-            self.set_anim("look")
-            yield 1.0
-            yield from self.walk_to((self.px - self.S) if random.random() < .5 else (self.px + self.S))
+        """Alternate three minutes of wandering with a seated tea break."""
+        while True:
+            end = self.now + 180.0
+            while self.now < end:
+                lo, hi = self.bounds()
+                tx = random.uniform(lo, hi)
+                if abs(tx - self.px) < self.S * 0.8:
+                    tx = lo if self.px > (lo + hi) / 2 else hi
+                for step in self.walk_to(tx):
+                    if self.now >= end:
+                        break
+                    yield step
+                if self.now < end:
+                    yield 0
+            yield from self.b_tea_break()
+
+    def b_tea_break(self):
+        yield from self.play_for("sit_down", 0.48, loop=False)
+        rest_end = self.now + 60.0
+        self.say("a777...elshay da mazag", 4.2, sound=False)
+        yield from self.play_for("sit_tea", 4.2)
+        self.set_anim("sit")
+        yield max(0.0, rest_end - self.now)
+        yield from self.play_for("sit_up", 0.48, loop=False)
 
     def b_walk_off(self):
         w = self.win_by_hwnd.get(self.surface)
@@ -1133,12 +1147,16 @@ class Buddy:
         if self.cfg["follow"]:
             return self.b_follow(), "follow"
         if self.rain_mode:
+            if self.umb_held and self.cfg["ground"] == "wallpaper":
+                return self.b_walk(), "walk"
             if self.umb_held:
                 return random.choice([(self.b_idle(), "idle"), (self.b_walk(), "walk"), (self.b_walk(), "walk")])
             if self.fly is not None and self.fly["phase"] != "landed":
                 return self.b_wet(), "wet"
             if self.fly is not None:
                 return self.b_fetch_umbrella(), "fetch"
+        if self.cfg["ground"] == "wallpaper" and not self.focus_mode():
+            return self.b_walk(), "walk"
         h = self.hour()
         if h < 5 and self.now - self.last_sleep > 300 and random.random() < 0.6:
             return self.b_sleep(random.uniform(120, 300)), "sleep"
@@ -1330,6 +1348,7 @@ class Buddy:
                 ("\U0001F483", "Dance", self.b_dance, "dance"), ("\U0001F3B8", "Play guitar", self.b_guitar, "guitar"),
                 ("\U0001F4AA", "Push-ups", self.b_pushup, "pushup"), ("\u26BD", "Kick the ball", self.b_kick, "kick"),
                 ("\U0001F4F1", "Scroll phone", self.b_phone, "phone"), ("\u2615", "Coffee break", self.b_coffee, "coffee"),
+                ("\u2615", "Sit and drink tea", self.b_tea_break, "tea"),
                 ("\U0001F971", "Yawn", self.b_yawn, "yawn"), ("\U0001F634", "Take a nap", self.b_sleep, "sleep"),
                 ("\u2764\uFE0F", "Show love", self.b_love, "love"), ("\U0001F9D7", "Climb the wall", self.b_climb, "climb"),
                 ("\U0001F648", "Peek-a-boo", self.b_peek, "peek"), ("\U0001FA9F", "Hop on window", self.b_leap, "leap"),
@@ -1405,19 +1424,6 @@ class Buddy:
         ]
 
     # ------------------------------------------------------------- settings
-    def default_autostart(self):
-        """First run: start with Windows by default (can be switched off in the menu)."""
-        if self.cfg["autostart_init"]:
-            return
-        self.cfg["autostart_init"] = True
-        save_settings(self.cfg)
-        def work():
-            try:
-                winutil.set_autostart(True)
-            except Exception:
-                log("autostart error: " + traceback.format_exc())
-        threading.Thread(target=work, daemon=True).start()
-
     def change_outfit(self, name):
         if self.air or self.dragging or self.hidden:
             self.manual_pick = self.rain_mode
@@ -1705,6 +1711,7 @@ class Buddy:
     def actions(self):
         return {"wave": self.b_wave, "jump": lambda: self.b_jump(), "dance": self.b_dance, "guitar": self.b_guitar,
                 "pushup": self.b_pushup, "kick": self.b_kick, "phone": self.b_phone, "coffee": self.b_coffee,
+                "tea": self.b_tea_break,
                 "yawn": self.b_yawn, "sleep": self.b_sleep, "love": self.b_love, "cheer": self.b_cheer,
                 "climb": self.b_climb, "peek": self.b_peek, "leap": self.b_leap, "tram": lambda: self.b_ride_tram(True), "joke": self.b_joke, "say": self.b_say,
                 **{m: (lambda m=m: self.b_mood(m, 3.5)) for m in MOOD_ANIMS}}

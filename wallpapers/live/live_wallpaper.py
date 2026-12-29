@@ -4,7 +4,8 @@ Shows index.html behind the desktop icons like a normal live wallpaper:
  - one off-screen Edge (or Chrome) app window, re-parented into the desktop WorkerW
    (no visible window, not in taskbar / Alt-Tab, icons stay clickable)
  - tray icon: pause/resume, weather, options, quit
- - auto-pauses for fullscreen apps/games, screen lock and battery saver; slows down on battery
+ - closes the wallpaper browser while apps are visible and reopens it on the desktop
+ - auto-pauses for screen lock and battery saver; slows down on battery
  - one scene is drawn on every monitor; re-attaches after Explorer restart / display change
  - auto-restarts a crashed browser; Run key + 5-minute watchdog task keep it always running
 
@@ -61,6 +62,8 @@ user32.SetWindowPos.argtypes = [HW, HW, ctypes.c_int, ctypes.c_int, ctypes.c_int
 user32.GetWindowTextW.argtypes = [HW, wt.LPWSTR, ctypes.c_int]
 user32.GetClassNameW.argtypes = [HW, wt.LPWSTR, ctypes.c_int]
 user32.IsWindow.argtypes = [HW]
+user32.IsWindowVisible.argtypes = [HW]
+user32.GetWindowThreadProcessId.argtypes = [HW, ctypes.POINTER(wt.DWORD)]
 user32.IsIconic.argtypes = [HW]
 user32.IsZoomed.argtypes = [HW]
 user32.GetForegroundWindow.restype = HW
@@ -92,7 +95,7 @@ SWP_NOZORDER, SWP_FRAMECHANGED, SWP_SHOWWINDOW, SWP_NOACTIVATE = 0x4, 0x20, 0x40
 SHELL_CLASSES = ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "SHELLDLL_DefView")
 
 # ------------------------------------------------------------------ settings / shared state
-DEFAULTS = {"weather": None, "pause_maximized": False, "hud": False, "view": "auto", "rotate_min": 10}
+DEFAULTS = {"weather": None, "close_on_apps": True, "hud": True, "view": "harbour", "rotate_min": 10}
 cfg = dict(DEFAULTS)
 state = {"user_paused": False, "auto_reason": "", "fps": 60, "monitors": [], "port": 0, "quit": False}
 lock = threading.Lock()
@@ -101,6 +104,10 @@ lock = threading.Lock()
 def load_cfg():
     try:
         cfg.update(json.loads(SETTINGS.read_text(encoding="utf-8")))
+        if "pause_on_apps" in cfg or "pause_maximized" in cfg:
+            cfg.pop("pause_on_apps", None)
+            cfg.pop("pause_maximized", None)
+            save_cfg()
     except Exception:
         pass
 
@@ -150,12 +157,18 @@ def find_workerw():
     return found[0] or user32.FindWindowExW(progman, None, "WorkerW", None) or progman  # 24H2: child of Progman
 
 
-def find_page_window(timeout=25):
+def find_page_window(proc, timeout=25):
     end = time.time() + timeout
-    while time.time() < end:
+    while time.time() < end and proc.poll() is None and not state["quit"]:
+        if state["auto_reason"] == "app":
+            return None
         found = []
 
         def cb(hwnd, _):
+            pid = wt.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value != proc.pid:
+                return True
             buf = ctypes.create_unicode_buffer(256)
             user32.GetWindowTextW(hwnd, buf, 256)
             if buf.value.startswith(TITLE):
@@ -172,6 +185,7 @@ def find_page_window(timeout=25):
 
 
 def attach(hwnd, workerw):
+    state["wallpaper_hwnd"] = hwnd
     _, _, sw, sh = vscreen()
     user32.SetParent(hwnd, workerw)
     st = user32.GetWindowLongW(hwnd, GWL_STYLE)
@@ -199,7 +213,7 @@ def launch_browser(exe):
     url = f"http://127.0.0.1:{state['port']}/index.html"
     # opened far off-screen so nothing is ever visible before it is moved behind the icons
     args = [exe, f"--app={url}", f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check",
-            "--window-position=-32000,-32000", f"--window-size={sw},{sh}",
+            "--window-position=-32000,-32000", f"--window-size={sw},{sh}", "--disable-background-mode",
             "--disable-features=CalculateNativeWinOcclusion,Translate,msEdgeSidebar,msEdgeShopping",
             "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
             "--disable-background-timer-throttling", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
@@ -209,8 +223,47 @@ def launch_browser(exe):
 
 
 # ------------------------------------------------------------------ auto pause / power
+def apps_visible():
+    """Check all displays, including windows behind the active one."""
+    buddy = buddy_cache.get("/status", (None, None))[1] or {}
+    popup = menu_state["proc"]
+    own_pids = {os.getpid(), buddy.get("pid"), popup.pid if popup else None, state.get("browser_pid")}
+    found = False
+
+    def check(hwnd, _):
+        nonlocal found
+        if hwnd == state.get("wallpaper_hwnd") or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+            return True
+        if not user32.MonitorFromWindow(hwnd, 0):
+            return True
+        cls = ctypes.create_unicode_buffer(128)
+        user32.GetClassNameW(hwnd, cls, 128)
+        if cls.value in SHELL_CLASSES:
+            return True
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in own_pids:
+            return True
+        # Ignore click-through overlays and non-activating desktop helpers.
+        ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        if ex & 0x20 or (ex & WS_EX_NOACTIVATE and ex & WS_EX_TOOLWINDOW):
+            return True
+        cloaked = wt.DWORD()
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+        if cloaked.value:
+            return True
+        rect = wt.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)) or rect.right <= rect.left or rect.bottom <= rect.top:
+            return True
+        found = True
+        return False
+
+    user32.EnumWindows(WNDENUMPROC(check), 0)
+    return found
+
+
 def foreground_blocks():
-    """True when another app is fullscreen (or maximized, if enabled) so we stop drawing."""
+    """Keep fullscreen protection when automatic closing is off."""
     h = user32.GetForegroundWindow()
     if not h or user32.IsIconic(h):
         return False
@@ -226,7 +279,7 @@ def foreground_blocks():
     m = mi.rcMonitor
     if rc.left <= m.left and rc.top <= m.top and rc.right >= m.right and rc.bottom >= m.bottom:
         return True
-    return bool(cfg["pause_maximized"] and user32.IsZoomed(h))
+    return False
 
 
 def session_locked():
@@ -243,8 +296,10 @@ def quick_eval():
         reason = state.get("batt", "")
         if not reason and session_locked():
             reason = "locked"
-        if not reason and foreground_blocks():
+        if cfg["close_on_apps"] and apps_visible():
             reason = "app"
+        elif not reason and not cfg["close_on_apps"] and foreground_blocks():
+            reason = "fullscreen"
         state["auto_reason"] = reason
     except Exception as e:
         log("quick_eval", repr(e))
@@ -306,8 +361,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/state":
             with lock:
                 body = json.dumps({"paused": bool(state["user_paused"] or state["auto_reason"]), "fps": state["fps"],
+                                   "browser_running": bool(state.get("browser_pid")), "auto_reason": state["auto_reason"],
                                    "monitors": state["monitors"], "weather": cfg["weather"], "hud": cfg["hud"],
-                                   "view": cfg.get("view", "auto"), "rotate_s": int(cfg.get("rotate_min", 10)) * 60}).encode()
+                                   "view": cfg.get("view", "auto"), "rotate_s": int(cfg.get("rotate_min", 10)) * 60,
+                                   "observation": wx_state.get("w") or None}).encode()
             ctype = "application/json"
         elif path == "/buddyw":
             body = json.dumps(buddy_call("/weather") or {"ok": False}).encode()
@@ -347,6 +404,7 @@ class FeedHandler(BaseHTTPRequestHandler):
 def start_server():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     state["port"] = srv.server_address[1]
+    log("controller", f"http://127.0.0.1:{state['port']}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:  # fixed port for the buddy's tram ride: GET http://127.0.0.1:47833/tram
         srv2 = ThreadingHTTPServer(("127.0.0.1", TRAM_PORT), FeedHandler)
@@ -357,26 +415,60 @@ def start_server():
 
 
 # ------------------------------------------------------------------ supervisor thread
+def close_browser(proc, hwnd):
+    """Close only the browser instance launched for this wallpaper."""
+    if proc.poll() is None:
+        if hwnd and user32.IsWindow(hwnd):
+            user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+        if proc.poll() is None:
+            kill_tree(proc.pid)
+            proc.wait(timeout=3)
+    state["browser_pid"] = state["wallpaper_hwnd"] = None
+    restore_desktop()
+    log("wallpaper closed", proc.pid)
+
+
 def supervisor(exe):
     proc = hwnd = None
     last = None
     tick = 0
+    desktop_since = None
     while not state["quit"]:
         tick += 1
         try:
             evaluate()
             cur = (vscreen(), tuple(map(tuple, state["monitors"])))
-            if proc is None or proc.poll() is not None:
-                proc = launch_browser(exe)
-                hwnd = find_page_window()
-                w = find_workerw()
-                if hwnd and w:
-                    attach(hwnd, w)
-                else:
-                    log("window/workerw not found", hwnd, w)
-                last = cur
+            if state["auto_reason"] == "app":
+                desktop_since = None
+                if proc is not None:
+                    close_browser(proc, hwnd)
+                    proc = hwnd = None
+            elif proc is None or proc.poll() is not None:
+                state["browser_pid"] = state["wallpaper_hwnd"] = None
+                if state["user_paused"] or state["auto_reason"]:
+                    desktop_since = None
+                elif desktop_since is None:
+                    desktop_since = time.monotonic()
+                elif time.monotonic() - desktop_since >= 0.5:
+                    proc = launch_browser(exe)
+                    state["browser_pid"] = proc.pid
+                    hwnd = find_page_window(proc)
+                    if hwnd and state["auto_reason"] != "app":
+                        w = find_workerw()
+                        if w:
+                            attach(hwnd, w)
+                            last = cur
+                    else:
+                        close_browser(proc, hwnd)
+                        proc = hwnd = None
+                    desktop_since = None
             elif hwnd and not user32.IsWindow(hwnd):
-                kill_tree(proc.pid); proc = hwnd = None
+                close_browser(proc, None)
+                proc = hwnd = None
             elif tick % 4 == 0 or cur != last:
                 w = find_workerw()
                 if hwnd and w and (user32.GetParent(hwnd) != w or cur != last):
@@ -384,8 +476,8 @@ def supervisor(exe):
         except Exception as e:
             log("supervisor", repr(e))
         time.sleep(0.4)
-    if proc and proc.poll() is None:
-        kill_tree(proc.pid)
+    if proc:
+        close_browser(proc, hwnd)
 
 
 # ------------------------------------------------------------------ tray icon
@@ -455,7 +547,8 @@ def tray_notify(add, hwnd=None):
 
 BUDDY = "http://127.0.0.1:47832"
 BUDDY_OUTFITS = ["Blue Shirt", "Black Hoodie", "Hood Up", "Green Tee", "Arcade Champ", "Ferrari Jacket"]
-BUDDY_DO = ["wave", "jump", "dance", "guitar", "pushup", "kick", "phone", "coffee", "yawn", "sleep", "love", "cheer"]
+BUDDY_DO = ["wave", "jump", "dance", "guitar", "pushup", "kick", "phone", "coffee", "tea", "yawn", "sleep", "love", "cheer"]
+BUDDY_DO_LABELS = {"tea": "Sit and drink tea"}
 
 
 def buddy_call(path, body=None, timeout=0.6):
@@ -514,7 +607,7 @@ def build_buddy_menu(menu):
         user32.AppendMenuW(sub, 0x10, sp, "Pomodoro and timer")
         sd = user32.CreatePopupMenu()
         for a in BUDDY_DO:
-            add(sd, a.capitalize(), ("do", a))
+            add(sd, BUDDY_DO_LABELS.get(a, a.capitalize()), ("do", a))
         user32.AppendMenuW(sub, 0x10, sd, "Make him...")
         add(sub, "Say hi", ("say", "Hi Omar!"))
         so2 = user32.CreatePopupMenu()
@@ -722,8 +815,8 @@ def build_spec():
         {"t": "sub", "label": "View", "icon": "window", "items": vi},
         {"t": "item", "id": act(pause_toggle), "label": "Resume wallpaper" if paused else "Pause wallpaper",
          "icon": "play" if paused else "pause"},
-        {"t": "toggle", "id": act(flip("pause_maximized")), "label": "Pause on maximized windows", "icon": "window",
-         "on": bool(cfg["pause_maximized"])},
+        {"t": "toggle", "id": act(flip("close_on_apps")), "label": "Close when apps are open", "icon": "window",
+         "on": bool(cfg["close_on_apps"])},
         {"t": "toggle", "id": act(flip("hud")), "label": "Show weather text", "icon": "text", "on": bool(cfg["hud"])},
         {"t": "toggle", "id": act(lambda: autostart(not autostart_status())), "label": "Start with Windows",
          "icon": "power", "on": bool(autostart_status())},
@@ -744,7 +837,8 @@ def build_spec():
         pi = timer_page(st_, bud, act)
         items.append({"t": "sub", "label": "Pomodoro and timer", "icon": "timer", "items": pi})
         items.append({"t": "sub", "label": "Make him...", "icon": "spark",
-                      "items": [{"t": "item", "id": bud("do", a), "label": a.capitalize(), "icon": "spark"} for a in BUDDY_DO]})
+                      "items": [{"t": "item", "id": bud("do", a), "label": BUDDY_DO_LABELS.get(a, a.capitalize()),
+                                 "icon": "spark"} for a in BUDDY_DO]})
         items.append({"t": "item", "id": bud("say", "Hi Omar!"), "label": "Say hi", "icon": "chat"})
         bi = []
         for key, label in (("follow", "Follow the cursor"), ("windows", "Walk on windows"), ("talk", "Talk"),
@@ -762,7 +856,7 @@ def build_spec():
     status = weather_status()
     header = {"title": "Alexandria", "status": status,
               "state": "paused" if paused else ("auto" if auto else "live"),
-              "state_label": "Paused" if paused else ("Auto-paused" if auto else "Live")}
+              "state_label": "Paused" if paused else ("Closed" if auto == "app" else "Auto-paused" if auto else "Live")}
     return {"header": header, "items": items}, acts
 
 
@@ -809,10 +903,10 @@ def show_menu_stock():
         paused, auto = state["user_paused"], state["auto_reason"]
     menu = user32.CreatePopupMenu()
     cfg["weather"] = None  # weather is always the live pulled reading, no manual override
-    user32.AppendMenuW(menu, 0x2, 0, "Alexandria live wallpaper" + (f"  (auto-paused: {auto})" if auto else ""))
+    user32.AppendMenuW(menu, 0x2, 0, "Alexandria live wallpaper" + ("  (closed while apps are open)" if auto == "app" else f"  (auto-paused: {auto})" if auto else ""))
     user32.AppendMenuW(menu, 0x800, 0, None)
     user32.AppendMenuW(menu, 0, 1, "Resume" if paused else "Pause")
-    user32.AppendMenuW(menu, 0x8 if cfg["pause_maximized"] else 0, 2, "Pause when a window is maximized")
+    user32.AppendMenuW(menu, 0x8 if cfg["close_on_apps"] else 0, 2, "Close when apps are open")
     user32.AppendMenuW(menu, 0x8 if cfg["hud"] else 0, 3, "Show weather text")
     user32.AppendMenuW(menu, 0x8 if autostart_status() else 0, 4, "Start with Windows")
     user32.AppendMenuW(menu, 0x800, 0, None)
@@ -829,7 +923,7 @@ def show_menu_stock():
     elif 100 <= cmd < 100 + len(WEATHERS):
         cfg["weather"] = WEATHERS[cmd - 100][1]; save_cfg()
     elif cmd == 2:
-        cfg["pause_maximized"] = not cfg["pause_maximized"]; save_cfg()
+        cfg["close_on_apps"] = not cfg["close_on_apps"]; save_cfg()
     elif cmd == 3:
         cfg["hud"] = not cfg["hud"]; save_cfg()
     elif cmd == 4:

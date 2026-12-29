@@ -19,7 +19,9 @@ The name appears in greetings and at the top of the menu. The city drives the we
 |---|---|
 | `skin` | colour, such as `"#f1c7a5"` or `"#8d5a3b"` |
 | `hair` | colour |
-| `hair_style` | `"messy"`, `"long"` or `"bald"` |
+| `hair_style` | `"messy"`, `"long"`, `"short_curls"` or `"bald"` |
+| `eye_style` | `"almond"` for narrower eyes. Omit for the original eye shape. |
+| `beard_style` | `"goatee"` for a moustache and chin beard. Set `stubble` to `false` for clean cheeks. |
 | `eyes` | colour |
 | `glasses` | `"octagon"`, `"round"` or `"none"` |
 | `glasses_color` | colour |

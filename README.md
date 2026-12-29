@@ -1,15 +1,16 @@
 # baheeg: a desktop buddy that looks like you
 
-A small cartoon character who lives on your Windows desktop. He wanders along the taskbar, naps, plays guitar, does push-ups, hops onto your windows, tells jokes and reminds you to drink water. When it rains in your city he puts on a jacket and opens an umbrella.
+A small cartoon character who lives on your Windows desktop. He wanders along the taskbar, naps, plays guitar, does push-ups, hops onto your windows, tells jokes and reminds you to drink water. When it rains in your city he opens an umbrella.
 
-He ships looking like Omar and speaking Franco-Arabic (Egyptian Arabic in Latin letters). **You can turn him into yourself: see [MAKE_YOUR_OWN.md](MAKE_YOUR_OWN.md).**
+The default character is BAKOURA. He wears a navy hoodie and grey sweatpants and speaks Franco-Arabic (Egyptian Arabic in Latin letters). See [MAKE_YOUR_OWN.md](MAKE_YOUR_OWN.md) to customize him.
 
 **Wallpapers to go with him** (an animated Alexandria and seven pixel-art stills): see [wallpapers/](wallpapers/README.md).
 
 ## Features
 
 - Walks, sits, sleeps, dances, climbs the screen edges, peeks, rides on top of windows. You can drag and throw him.
-- 14 outfits, picked from the right-click menu.
+- 16 outfits, picked from the right-click menu.
+- On the wallpaper strip, he walks for three minutes, sits for a one-minute tea break and gets up to walk again. Choose **Sit and drink tea** under **Do something** or in the wallpaper tray's **Make him…** menu to start a break on demand.
 - Speech bubbles, jokes, moods, and comments on the app you are using (it reads the program name only, never window titles).
 - Pomodoro, timer, water and break reminders, weather.
 - Rain mode from live [Open-Meteo](https://open-meteo.com/) data, including gusts that steal the umbrella.
@@ -30,7 +31,7 @@ cd baheeg
 
 Then double-click `run_buddy.bat`. No window opens; he just appears.
 
-**Note:** on first run he adds himself to your Windows startup (a registry `Run` entry) and creates a scheduled task, `OmarBuddyWatchdog`, that brings him back within 5 minutes if he crashes. To turn both off, use right-click, Settings, "Start with Windows", or run `python supervisor.py --uninstall`.
+To start him at login, right-click him and choose Settings, then "Start with Windows". That option adds a Windows startup entry and the `OmarBuddyWatchdog` scheduled task. Toggle it again or run `python supervisor.py --uninstall` to remove both.
 
 If something goes wrong, `run_buddy_debug.bat` keeps a console open with the error.
 
@@ -56,7 +57,7 @@ Commands: `show hide toggle quit start outfit mute pomodoro timer say do follow 
 
 ```
 {"cmd": "outfit",   "value": "Ferrari Jacket"}
-{"cmd": "do",       "value": "dance"}
+{"cmd": "do",       "value": "tea"}
 {"cmd": "pomodoro", "value": "25/5"}
 {"cmd": "say",      "value": "Hello!"}
 ```

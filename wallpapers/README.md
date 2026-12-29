@@ -17,13 +17,15 @@ Seven animated views: the Corniche harbour, Bibliotheca Alexandrina, the city fr
 | Stop | `stop_wallpaper.bat`, or Quit in the tray menu |
 | Remove from startup and stop | `remove_autostart.bat` |
 
-It draws behind your desktop icons. The tray icon picks the view (or rotates through them), pauses it and toggles the weather text. It pauses by itself for fullscreen apps, a locked screen and battery saver. `install_autostart.bat` adds a registry `Run` entry and a scheduled task, `AlexandriaLiveWallpaperWatchdog`; settings are in `%APPDATA%\AlexandriaWallpaper` and the log is `%TEMP%\alexandria_wp.log`.
+The wallpaper draws behind your desktop icons. By default it closes its dedicated browser when any app window is visible. The tray controller starts the wallpaper again when you return to the desktop. You can turn this off with **Close when apps are open** in the tray menu. The menu also lets you choose a view, pause the animation and toggle the weather text.
+
+`install_autostart.bat` adds a registry `Run` entry and a scheduled task named `AlexandriaLiveWallpaperWatchdog`. Settings are in `%APPDATA%\AlexandriaWallpaper` and the log is `%TEMP%\alexandria_wp.log`.
 
 Without the runner, you can open `index.html` in a browser (keys: W weather, T fast day, H text, L live), or add it to [Lively Wallpaper](https://github.com/rocksdanister/lively).
 
 ### Change the city
 
-Edit `let LAT=31.2001,LON=29.9187;` near the top of `live/index.html` (for Lively, also the two values in `LivelyProperties.json`). This moves the weather and sun times only; the scenery and the "Alexandria" labels stay. Keep your PC clock on that city's time. While the buddy is running, his city's rain and wind are used too (see `character.json`).
+Edit `let LAT=31.2001,LON=29.9187;` near the top of `live/index.html` (for Lively, also the two values in `LivelyProperties.json`). For a city outside Egypt, change the `Africa/Cairo` time zone in `cityClock` to match. The scenery and the "Alexandria" labels stay. While the buddy is running, his city's rain and wind are used too (see `character.json`).
 
 ### Change the scenes
 

@@ -120,6 +120,14 @@ def sit_pose(t, i):
                 head=1.5 * S(t), nod=0.6 * S(t), mouth="smile", **SIT)
 
 
+def sit_tea_frames():
+    low = pose(handL=(-26, 28), eyes="open", mouth="smile", **SIT)
+    cup_up = pose(handL=(-10, 5), eyes="closed", mouth="flat", head=-6, nod=-1, **SIT)
+    sip = pose(handL=(-9, 3), eyes="happy", mouth="smile", head=-8, nod=-1, **SIT)
+    frames = seq([(low, 3), (cup_up, 3), (sip, 4), (cup_up, 2), (low, 2)], 150)
+    return [(dict(p, props=[("tea", i // 2)]), ms) for i, (p, ms) in enumerate(frames)]
+
+
 def sleep_pose(t, i):
     z = i / 10
     fx = [("z", 140, 74 - 14 * z)] if i < 5 else [("z", 140, 74 - 14 * z), ("Z", 160, 54 - 10 * (z - 0.5) * 2)]
@@ -447,6 +455,15 @@ ANIMATIONS["land"] = seq([(pose(armL=(45, 30), armR=(45, 30), eyes="closed", mou
 ANIMATIONS["dance"] = DANCE
 ANIMATIONS["sleep"] = proc(10, sleep_pose, 300)
 ANIMATIONS["sit"] = proc(12, sit_pose, 260)
+ANIMATIONS["sit_down"] = seq([(pose(), 2), (pose(lean=10, dy=22, **crouch(42)), 3),
+                              (sit_pose(0, 0), 1)], 80, loop=False)
+ANIMATIONS["sit_up"] = list(reversed(ANIMATIONS["sit_down"]))
+ANIMATIONS["sit_tea"] = sit_tea_frames()
+for name in ("sit", "sit_down", "sit_up", "sit_tea"):
+    ANIMATIONS["umb_" + name] = [
+        (dict(p, props=[*p["props"], ("umbrella", (0, False, False))]), ms)
+        for p, ms in ANIMATIONS[name]
+    ]
 ANIMATIONS["drag"] = proc(6, drag_pose, 90)
 ANIMATIONS["fall"] = proc(6, fall_pose, 80)
 ANIMATIONS["talk"] = talk_keys()

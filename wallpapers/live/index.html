@@ -66,10 +66,13 @@ async function fetchWeather(){
 let bw=null;
 function pollBuddy(){fetch('/buddyw',{cache:'no-store'}).then(r=>r.json()).then(j=>{bw=j&&j.ok?j:null;}).catch(()=>{bw=null;});}
 pollBuddy();setInterval(pollBuddy,60000);
+const cityClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hourCycle:'h23',
+  hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function nowMin(){
   if(st.hour!=null)return st.hour*60;
   if(st.fast)return (performance.now()*0.024)%1440;
-  const d=new Date();return d.getHours()*60+d.getMinutes()+d.getSeconds()/60;
+  const [h,m,s]=cityClock.format().split(':').map(Number);
+  return h*60+m+s/60;
 }
 function elev(t){const {sr,ss}=st;
   if(t>=sr&&t<=ss)return Math.sin(Math.PI*(t-sr)/(ss-sr));
@@ -628,17 +631,18 @@ function present(){
   for(const m of mons){const l=m[0],t=m[1],w=m[2],h=m[3],s=Math.max(w/W,h/H),dw=W*s,dh=H*s;
     d.save();d.beginPath();d.rect(l,t,w,h);d.clip();d.drawImage(ctx.canvas,0,0,ctx.canvas.width,ctx.canvas.height,l+(w-dw)/2,t+h-dh,dw,dh);d.restore();}
 }
-let last=0,started=false,perf={n:0,ms:0,t0:0,raf:0,low:0};
+let last=0,started=false,waitingForResume=false,sceneTime=0,perf={n:0,ms:0,t0:0,raf:0,low:0};
 let gpu='?';try{const g=document.createElement('canvas').getContext('webgl'),x=g.getExtension('WEBGL_debug_renderer_info');gpu=g.getParameter(x.UNMASKED_RENDERER_WEBGL);}catch(e){}
 function loop(ts){
-  if(remote.paused&&!st.freeze){last=0;perf.t0=0;perf.n=0;perf.ms=0;perf.raf=0;setTimeout(()=>requestAnimationFrame(loop),100);return;}
+  if(remote.paused&&!st.freeze){last=0;perf.t0=0;perf.n=0;perf.ms=0;perf.raf=0;waitingForResume=true;return;}
   if(st.freeze&&(window.__fr=(window.__fr||0)+1)>3)return;
   requestAnimationFrame(loop);perf.raf++;
   const iv=1000/(remote.fps||60);if(ts-last<iv-4&&!st.freeze)return;
   DT=last?Math.min(.1,Math.max(.001,(ts-last)/1000)):1/60;K=DT*30;last=ts;
   const a0=performance.now();
   const q=wantQ();if(!started||Math.abs(q-Q_)/Q_>.06){started=true;buildStatics(q);cv.width=Math.round(W*q);cv.height=Math.round(H*q);}
-  viewTick();smooth();render(ts/1000);present();
+  sceneTime+=DT;
+  viewTick();smooth();render(sceneTime);present();
   perf.n++;perf.ms+=performance.now()-a0;
   if(!perf.t0)perf.t0=ts;else if(ts-perf.t0>10000&&location.protocol==='http:'){
     const fpsA=perf.n*1000/(ts-perf.t0),tg=remote.fps||60;
@@ -649,10 +653,15 @@ function loop(ts){
 if(!Q.has('weather')){fetchWeather();setInterval(fetchWeather,15*60*1000);}
 smooth();{const d=derive();st.cv=d.cover;st.rn=d.rain;st.sn=d.snow;st.fg=d.fog;st.wd=d.wind;}
 requestAnimationFrame(loop);
-/* state from the Windows runner (pause on fullscreen app/battery saver/lock, fps, monitor layout, tray choices) */
+/* The state poll wakes the renderer when the desktop is visible again. */
 if(location.protocol==='http:'){
-  const poll=()=>fetch('/state',{cache:'no-store'}).then(r=>r.json()).then(j=>{remote=j;if(!Q.has('weather'))st.ov=j.weather||null;st.hud=!!j.hud;}).catch(()=>{});
-  (function tick(){poll().finally(()=>setTimeout(tick,remote.paused?150:500));})();}
+  const poll=()=>fetch('/state',{cache:'no-store'}).then(r=>r.json()).then(j=>{
+    remote=j;
+    if(!Q.has('weather'))st.ov=j.weather||null;
+    st.hud=!!j.hud;
+    if(waitingForResume&&!remote.paused){waitingForResume=false;requestAnimationFrame(loop);}
+  }).catch(()=>{});
+  (function tick(){poll().finally(()=>setTimeout(tick,200));})();}
 addEventListener('keydown',ev=>{const k=ev.key.toLowerCase();
   if(k==='w'){const i=WNAMES.indexOf(st.ov);st.ov=i+1>=WNAMES.length?null:WNAMES[i+1];}
   if(k==='t')st.fast=!st.fast;if(k==='h')st.hud=!st.hud;if(k==='l'){st.ov=null;st.hour=null;st.fast=false;}});
